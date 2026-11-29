@@ -5,8 +5,14 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 from dotenv import load_dotenv
 import os
 import time
+from pathlib import Path
 
 load_dotenv()
+
+# Resolve the Chroma folder relative to this project, not to wherever the program is
+# started from, so every run uses the same database.
+PROJECT_ROOT = Path(__file__).resolve().parent
+PERSIST_DIRECTORY = str(PROJECT_ROOT / os.getenv("PERSIST_DIRECTORY", ".chroma"))
 
 # Gemini embeddings (uses GOOGLE_API_KEY from .env)
 embeddings = GoogleGenerativeAIEmbeddings(model="models/gemini-embedding-001")
@@ -24,7 +30,7 @@ URLs= [
 vectorstore = Chroma(
     collection_name=os.getenv("COLLECTION_NAME"),
     embedding_function=embeddings,
-    persist_directory=os.getenv("PERSIST_DIRECTORY"),
+    persist_directory=PERSIST_DIRECTORY,
 )
 
 retriever = vectorstore.as_retriever(search_kwargs={"k": 3})
