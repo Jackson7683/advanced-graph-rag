@@ -1,6 +1,7 @@
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
-from langchain_google_genai import ChatGoogleGenerativeAI
+
+from graph.chains.llm import get_llm
 
 
 prompt = ChatPromptTemplate.from_messages(
@@ -16,7 +17,7 @@ prompt = ChatPromptTemplate.from_messages(
 	]
 )
 
-llm = ChatGoogleGenerativeAI(model="gemini-3.5-flash", temperature=0)
+llm = get_llm()
 
 generation_chain = (
 	{

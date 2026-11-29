@@ -4,6 +4,7 @@ from langchain_core.prompt_values import ChatPromptValue
 from langchain_core.runnables import RunnableLambda, RunnableSequence
 
 from graph.chains.generation import generation_chain
+from graph.chains.hallucination_grader import GradeHallucinations, hallucination_grader
 from graph.chains.retrieval_grader import GradeDocument, retrieval_grader
 
 QUESTION = "What is agent memory?"
@@ -101,3 +102,59 @@ def test_generation_chain_with_no_documents_sends_empty_context() -> None:
     # The model is told to admit when the context doesn't contain the answer.
     assert "just say you don't know" in messages[0].content
     assert messages[1].content == f"Question: {QUESTION}\n\nContext:\n"
+
+
+def hallucination_grader_with_fake_llm(is_grounded: bool, captured_prompts: list) -> RunnableSequence:
+    """Return the real hallucination_grader chain with only the LLM call replaced.
+
+    The real input formatting, prompt and bool-extraction step still run; the fake
+    structured LLM records the prompt it receives and returns a fixed grade.
+    """
+
+    def fake_structured_llm(prompt: ChatPromptValue) -> GradeHallucinations:
+        captured_prompts.append(prompt)
+        return GradeHallucinations(is_grounded=is_grounded)
+
+    # Steps: input mapping, prompt, structured LLM (model + parser), bool extraction.
+    steps = hallucination_grader.steps
+    input_mapping, prompt, to_bool = steps[0], steps[1], steps[-1]
+    return RunnableSequence(input_mapping, prompt, RunnableLambda(fake_structured_llm), to_bool)
+
+
+HALLUCINATION_DOCUMENTS = [
+    Document(page_content="Short-term memory is in-context learning."),
+    Document(page_content="Long-term memory uses an external vector store."),
+]
+
+
+def test_hallucination_grader_returns_true_for_grounded_answer() -> None:
+    generation = "Long-term memory uses an external vector store."
+    captured_prompts: list = []
+    grader = hallucination_grader_with_fake_llm(is_grounded=True, captured_prompts=captured_prompts)
+
+    result = grader.invoke({"documents": HALLUCINATION_DOCUMENTS, "generation": generation})
+
+    assert result is True
+    messages = captured_prompts[0].to_messages()
+    assert [m.type for m in messages] == ["system", "human"]
+    assert "hallucination grader" in messages[0].content
+    # Documents reach the prompt as their text joined by blank lines, not as Python objects.
+    assert messages[1].content == (
+        "Documents:\n\n"
+        "Short-term memory is in-context learning.\n\n"
+        "Long-term memory uses an external vector store.\n\n"
+        f"LLM-generated answer:\n\n{generation}"
+    )
+
+
+def test_hallucination_grader_returns_false_for_ungrounded_answer() -> None:
+    generation = "Agent memory is stored on a blockchain."
+    captured_prompts: list = []
+    grader = hallucination_grader_with_fake_llm(is_grounded=False, captured_prompts=captured_prompts)
+
+    result = grader.invoke({"documents": HALLUCINATION_DOCUMENTS, "generation": generation})
+
+    assert result is False
+    human_message = captured_prompts[0].to_messages()[1].content
+    assert generation in human_message
+    assert "Document(" not in human_message

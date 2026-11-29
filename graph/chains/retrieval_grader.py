@@ -1,8 +1,9 @@
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import RunnableLambda
-from langchain_google_genai import ChatGoogleGenerativeAI
 from pydantic import BaseModel, Field
+
+from graph.chains.llm import get_structured_llm
 
 
 class GradeDocument(BaseModel):
@@ -13,8 +14,7 @@ class GradeDocument(BaseModel):
     )
 
 
-llm = ChatGoogleGenerativeAI(model="gemini-3.5-flash", temperature=0)
-structured_grader = llm.with_structured_output(GradeDocument)
+structured_grader = get_structured_llm(GradeDocument)
 
 retrieval_grader_prompt = ChatPromptTemplate.from_messages(
     [
