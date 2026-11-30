@@ -4,7 +4,8 @@ from pathlib import Path
 from langgraph.graph import END, StateGraph
 
 from graph.chains.answer_grader import answer_grader_chain
-from graph.chains.hallucination_grader import hallucination_grader
+from graph.chains.hallucination_grader import hallucination_grader_chain
+from graph.chains.router import router_chain
 from graph.consts import (
     GENERATE,
     GRADE_DOCUMENTS,
@@ -16,6 +17,30 @@ from graph.state import GraphState
 
 logger = logging.getLogger(__name__)
 
+
+def route_to_datasource(state: GraphState) -> str:
+    """
+    Decide which node to route to based on whether question is related to what's in vector database
+
+    Args:
+        state (GraphState): The current state of the graph. Uses:
+            - question (str): The user's question.
+
+    Returns:
+        str: The decision mapping to next node in the graph, returns web_search or retrieve.
+    """
+    logger.info("--Routing to datasource for question: %s --", state["question"])
+    question = state["question"]
+
+    # router_chain returns a RouterQuery object, so read its datasource field.
+    datasource = router_chain.invoke({"question": question}).datasource
+
+    if datasource == "web_search":
+        logger.info("Routing to %s because user question is not related to vector database content", WEB_SEARCH)
+        return WEB_SEARCH
+    
+    logger.info("Routing to %s because user question is related to vector database content", RETRIEVE)
+    return RETRIEVE
 
 def decide_to_generate(state: GraphState) -> str:
     if state.get("should_web_search"):
@@ -41,8 +66,8 @@ def grade_generation_grounded_in_documents_and_question(state: GraphState) -> st
     """
 
     logger.info("Checking hallucination in generated answer for question: %s", state["question"])
-    # hallucination_grader expects the answer under "generation" and returns a bool.
-    is_grounded = hallucination_grader.invoke(
+    # hallucination_grader_chain expects the answer under "generation" and returns a bool.
+    is_grounded = hallucination_grader_chain.invoke(
         {
             "generation": state["generated_answer"],
             "documents": state["documents"],
@@ -74,7 +99,8 @@ workflow.add_node(GRADE_DOCUMENTS, grade_documents)
 workflow.add_node(WEB_SEARCH, web_search)
 workflow.add_node(GENERATE, generate)
 
-workflow.set_entry_point(RETRIEVE)
+#workflow.set_entry_point(RETRIEVE)
+workflow.set_conditional_entry_point(route_to_datasource, {RETRIEVE: RETRIEVE, WEB_SEARCH: WEB_SEARCH})
 workflow.add_edge(RETRIEVE, GRADE_DOCUMENTS)
 workflow.add_conditional_edges(
     GRADE_DOCUMENTS,

@@ -62,7 +62,7 @@ def format_documents(documents: Union[str, List[Document]]) -> str:
 # format inputs -> prompt -> Gemini -> GradeHallucinations -> bool.
 # Input: {"documents": List[Document] | str, "generation": str}
 # Output: True if the answer is grounded in the documents, otherwise False.
-hallucination_grader = (
+hallucination_grader_chain = (
     {
         "documents": lambda inputs: format_documents(inputs["documents"]),
         "generation": lambda inputs: inputs["generation"],

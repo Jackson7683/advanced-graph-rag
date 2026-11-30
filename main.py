@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 
 
 def main() -> None:
-    question = "What is agent memory?"
+    question = "What is pizza?"
     logger.info("Running advanced-graph-rag for question: %s", question)
 
     result = app.invoke({"question": question})

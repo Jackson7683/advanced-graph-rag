@@ -1,11 +1,14 @@
 from langchain_core.documents import Document
 from langchain_core.messages import AIMessage
 from langchain_core.prompt_values import ChatPromptValue
+import pytest
 from langchain_core.runnables import RunnableLambda, RunnableSequence
+from pydantic import ValidationError
 
 from graph.chains.generation import generation_chain
-from graph.chains.hallucination_grader import GradeHallucinations, hallucination_grader
+from graph.chains.hallucination_grader import GradeHallucinations, hallucination_grader_chain
 from graph.chains.retrieval_grader import GradeDocument, retrieval_grader
+from graph.chains.router import RouterQuery, router_chain
 
 QUESTION = "What is agent memory?"
 
@@ -105,7 +108,7 @@ def test_generation_chain_with_no_documents_sends_empty_context() -> None:
 
 
 def hallucination_grader_with_fake_llm(is_grounded: bool, captured_prompts: list) -> RunnableSequence:
-    """Return the real hallucination_grader chain with only the LLM call replaced.
+    """Return the real hallucination_grader_chain with only the LLM call replaced.
 
     The real input formatting, prompt and bool-extraction step still run; the fake
     structured LLM records the prompt it receives and returns a fixed grade.
@@ -116,7 +119,7 @@ def hallucination_grader_with_fake_llm(is_grounded: bool, captured_prompts: list
         return GradeHallucinations(is_grounded=is_grounded)
 
     # Steps: input mapping, prompt, structured LLM (model + parser), bool extraction.
-    steps = hallucination_grader.steps
+    steps = hallucination_grader_chain.steps
     input_mapping, prompt, to_bool = steps[0], steps[1], steps[-1]
     return RunnableSequence(input_mapping, prompt, RunnableLambda(fake_structured_llm), to_bool)
 
@@ -158,3 +161,50 @@ def test_hallucination_grader_returns_false_for_ungrounded_answer() -> None:
     human_message = captured_prompts[0].to_messages()[1].content
     assert generation in human_message
     assert "Document(" not in human_message
+
+
+def router_with_fake_llm(datasource: str, captured_prompts: list) -> RunnableSequence:
+    """Return the real router_chain with only the LLM call replaced.
+
+    The real prompt still runs; the fake structured LLM records the prompt it
+    receives and returns a fixed RouterQuery.
+    """
+
+    def fake_structured_llm(prompt: ChatPromptValue) -> RouterQuery:
+        captured_prompts.append(prompt)
+        return RouterQuery(datasource=datasource)
+
+    return RunnableSequence(router_chain.first, RunnableLambda(fake_structured_llm))
+
+
+def test_router_routes_knowledge_base_question_to_vector_db() -> None:
+    captured_prompts: list = []
+    router = router_with_fake_llm("vector_db", captured_prompts)
+
+    result = router.invoke({"question": QUESTION})
+
+    assert isinstance(result, RouterQuery)
+    assert result.datasource == "vector_db"
+    messages = captured_prompts[0].to_messages()
+    assert [m.type for m in messages] == ["system", "human"]
+    # The model is told what the vector database covers and what both options are.
+    assert "'web_search' or 'vector_db'" in messages[0].content
+    assert "agent, prompt engineering" in messages[0].content
+    assert messages[1].content == f"Question: {QUESTION}"
+
+
+def test_router_routes_unrelated_question_to_web_search() -> None:
+    question = "Who won the 2026 FIFA World Cup?"
+    captured_prompts: list = []
+    router = router_with_fake_llm("web_search", captured_prompts)
+
+    result = router.invoke({"question": question})
+
+    assert result.datasource == "web_search"
+    assert captured_prompts[0].to_messages()[1].content == f"Question: {question}"
+
+
+def test_router_query_rejects_unknown_datasource() -> None:
+    # The Literal type stops a made-up route from reaching the graph.
+    with pytest.raises(ValidationError):
+        RouterQuery(datasource="google")
