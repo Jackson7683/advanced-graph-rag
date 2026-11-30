@@ -9,6 +9,7 @@ dependencies = [
     "isort>=9.0.2",
     "langchain>=1.5.2",
     "langchain-chroma>=1.2.0",
+    "langchain-google-genai>=4.5.3",
     "langchain-openai>=1.8.5",
     "langchain-tavily>=0.2.18",
     "langchain-text-splitters>=1.2.0",
@@ -22,7 +23,7 @@ dependencies = [
 
 [tool.uv]
 required-environments = ["sys_platform == 'darwin' and platform_machine == 'x86_64'"]
-constraint-dependencies = ["llvmlite<0.46", "numba<0.63"]
+constraint-dependencies = ["llvmlite<0.46", "numba<0.63", "cryptography<49"]
 
 [tool.pytest.ini_options]
 testpaths = ["graph"]

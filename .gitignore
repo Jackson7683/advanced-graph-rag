@@ -19,3 +19,6 @@ wheels/
 
 # Test cache
 .pytest_cache/
+
+# Local Chroma vector store (rebuilt by running ingestion.py)
+.chroma/
